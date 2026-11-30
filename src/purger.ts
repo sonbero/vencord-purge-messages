@@ -49,13 +49,15 @@ export interface PurgeCallbacks {
 export interface PurgeResult {
     deleted: number;
     failed: number;
+    skipped: number;
+    scanned: number;
     stopped: boolean;
     error?: string;
 }
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
-/** Accepts a message id or any date string, returns a snowflake for the search API */
+/** Accepts a message id or any date string, returns a snowflake for the API */
 export function toSnowflake(value: string): string | undefined {
     const v = value.trim();
     if (!v) return undefined;
@@ -70,21 +72,12 @@ function getStatus(e: any): number | undefined {
     return e?.status ?? e?.body?.status;
 }
 
-const LINK_RE = /https?:\/\/|www\./i;
-
-function matchesFilters(msg: Message, options: PurgeOptions, regex: RegExp | null) {
-    if (options.authorId && msg.author?.id !== options.authorId) return false;
-    if (options.content && !(msg.content ?? "").includes(options.content)) return false;
-    if (regex && !regex.test(msg.content ?? "")) return false;
-    if (options.hasLink && !LINK_RE.test(msg.content ?? "")) return false;
-    if (options.hasFile && !(msg.attachments?.length)) return false;
-    return true;
-}
-
 function getRetryAfter(e: any): number {
     const seconds = e?.body?.retry_after ?? e?.body?.retryAfter;
     return typeof seconds === "number" ? seconds * 1000 : 5000;
 }
+
+const LINK_RE = /https?:\/\/|www\./i;
 
 const DELETABLE = (msg: Message, includePinned: boolean) =>
     (msg.type === 0 || (msg.type >= 6 && msg.type <= 21)) && (includePinned || !msg.pinned);
@@ -144,7 +137,7 @@ function summarize(msg: Message) {
     return `${author}: ${content}`;
 }
 
-type DeleteOutcome = "ok" | "gone" | "skip";
+type DeleteOutcome = "ok" | "gone" | "skip" | "forbidden" | "failed";
 
 async function deleteOne(channelId: string, messageId: string): Promise<DeleteOutcome> {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -156,16 +149,16 @@ async function deleteOne(channelId: string, messageId: string): Promise<DeleteOu
 
             if (status === 404) return "gone";
             if (status === 400) return "skip";
-            if (status === 403) throw e;
+            if (status === 403) return "forbidden";
             if (status === 429) {
                 await sleep(getRetryAfter(e));
                 continue;
             }
-            if (attempt === 2) return "skip";
+            if (attempt === 2) return "failed";
             await sleep(1000);
         }
     }
-    return "skip";
+    return "failed";
 }
 
 export async function runPurge(options: PurgeOptions, callbacks: PurgeCallbacks): Promise<PurgeResult> {
@@ -178,41 +171,51 @@ export async function runPurge(options: PurgeOptions, callbacks: PurgeCallbacks)
         } catch {
             const message = `Invalid regular expression: ${options.pattern}`;
             log("error", message);
-            return { deleted: 0, failed: 0, stopped: true, error: message };
+            return { deleted: 0, failed: 0, skipped: 0, scanned: 0, stopped: true, error: message };
         }
     }
 
     const channel = ChannelStore.getChannel(options.channelId);
     const guildId = channel?.guild_id ?? null;
 
-    // author/content/has filters are search-only; the messages endpoint cannot filter them.
-    // When any of those are set we must filter client side and walk PAGES of non-matching
-    // messages, which is slow. Prefer the search endpoint in that case.
-    const needsFiltering = Boolean(options.authorId || options.content || options.hasLink || options.hasFile);
-
     const startTime = Date.now();
     let deleted = 0;
     let failed = 0;
+    let skipped = 0;
+    let scanned = 0;
     let stopped = false;
     let error: string | undefined;
+    let warnedForbidden = false;
 
-    const report = (total: number) => {
+    const report = () => {
         const elapsedMs = Date.now() - startTime;
-        const remaining = Math.max(total - deleted - failed, 0);
-        const avg = deleted + failed > 0 ? elapsedMs / (deleted + failed) : options.deleteDelay;
-        const etrMs = remaining * avg + (needsFiltering ? Math.ceil(remaining / 25) * options.searchDelay : 0);
-        onProgress({ deleted, failed, total, elapsedMs, etrMs });
+        const done = deleted + failed;
+        const remaining = Math.max(scanned - done, 0);
+        const avg = done > 0 ? elapsedMs / done : options.deleteDelay;
+        onProgress({ deleted, failed, total: scanned, elapsedMs, etrMs: remaining * avg });
+    };
+
+    const passesAll = (msg: Message) => {
+        if (options.authorId && msg.author?.id !== options.authorId) return false;
+        if (options.content && !(msg.content ?? "").includes(options.content)) return false;
+        if (regex && !regex.test(msg.content ?? "")) return false;
+        if (options.hasLink && !LINK_RE.test(msg.content ?? "")) return false;
+        if (options.hasFile && !(msg.attachments?.length)) return false;
+        if (!DELETABLE(msg, options.includePinned)) return false;
+        return true;
     };
 
     try {
         const name = channel?.name ? `#${channel.name}` : guildId ? options.channelId : "DM";
         log("success", `Starting purge in ${name}`);
-        if (options.authorId) log("info", `Only messages from author ${options.authorId}`);
-        else if (!needsFiltering) log("warn", "No author set, deleting EVERYONE'S messages (needs Manage Messages)");
-        if (options.content) log("info", `Containing text: "${options.content}"`);
-        if (regex) log("info", `Pattern: /${options.pattern}/i`);
-        if (options.hasLink) log("info", "Only messages with links");
-        if (options.hasFile) log("info", "Only messages with attachments");
+        if (options.authorId) log("info", `Only YOUR messages (skipping everyone else's)`);
+        else if (guildId) log("warn", "Deleting EVERYONE'S messages (Manage Messages)");
+        else log("warn", "No author filter: in DMs you can only delete your own messages, the rest will be skipped");
+        if (options.content) log("info", `Filter: containing "${options.content}"`);
+        if (regex) log("info", `Filter: pattern /${options.pattern}/i`);
+        if (options.hasLink) log("info", "Filter: only messages with links");
+        if (options.hasFile) log("info", "Filter: only messages with attachments");
+        if (options.maxMessages > 0) log("info", `Limit: ${options.maxMessages} messages`);
         if (options.minId) log("info", `After: ${options.minId}`);
         if (options.maxId) log("info", `Before: ${options.maxId}`);
 
@@ -230,8 +233,6 @@ export async function runPurge(options: PurgeOptions, callbacks: PurgeCallbacks)
                 break;
             }
 
-            log("info", `Fetched ${batch.length} messages${cursor ? " (older page)" : " (first page)"}`);
-
             // API returns newest-first already; be explicit and delete newest first
             batch.sort((a, b) => (a.id > b.id ? -1 : 1));
 
@@ -243,33 +244,38 @@ export async function runPurge(options: PurgeOptions, callbacks: PurgeCallbacks)
             }
             lowestSeen = lowest;
 
-            for (const msg of batch) {
+            scanned += batch.length;
+            const matched = batch.filter(passesAll);
+            log("info", `Fetched ${batch.length} messages${cursor ? " (older page)" : ""}, ${matched.length} match the filters`);
+            report();
+
+            for (const msg of matched) {
                 if (isStopped()) {
                     stopped = true;
                     break;
                 }
                 if (options.maxMessages > 0 && deleted >= options.maxMessages) break;
 
-                // after= bound: skip everything older than minId
-                if (options.minId) {
-                    const minId = toSnowflake(options.minId);
-                    if (minId && msg.id <= minId) continue;
-                }
-
-                if (!matchesFilters(msg, options, regex)) continue;
-                if (!DELETABLE(msg, options.includePinned)) continue;
-
                 const outcome = await deleteOne(msg.channel_id ?? options.channelId, msg.id);
 
                 if (outcome === "ok" || outcome === "gone") {
                     deleted++;
-                    log("debug", `[${deleted}${totalLabel(options, deleted)}] ${summarize(msg)}`);
+                    log("debug", `[${deleted}] ${summarize(msg)}`);
+                } else if (outcome === "forbidden") {
+                    skipped++;
+                    if (!warnedForbidden) {
+                        warnedForbidden = true;
+                        log("warn", "You cannot delete other people's messages here. Choose 'Only my messages' to skip theirs cleanly.");
+                    }
+                } else if (outcome === "skip") {
+                    skipped++;
+                    log("warn", `Skipped (not deletable): ${summarize(msg)}`);
                 } else {
                     failed++;
-                    log("warn", `Skipped: ${summarize(msg)}`);
+                    log("warn", `Failed: ${summarize(msg)}`);
                 }
 
-                report(estimateTotal(batch.length, cursor === undefined, deleted, failed));
+                report();
                 await sleep(options.deleteDelay);
             }
 
@@ -288,14 +294,5 @@ export async function runPurge(options: PurgeOptions, callbacks: PurgeCallbacks)
         log("error", error ?? "The purge stopped unexpectedly.");
     }
 
-    return { deleted, failed, stopped: stopped || Boolean(error), error };
-}
-
-function totalLabel(options: PurgeOptions, deleted: number) {
-    return options.maxMessages > 0 ? `/${options.maxMessages}` : "";
-}
-
-function estimateTotal(batchSize: number, firstPage: boolean, deleted: number, failed: number) {
-    // messages endpoint has no total; show a running count as the "total"
-    return firstPage ? Math.max(batchSize, deleted + failed) : deleted + failed;
+    return { deleted, failed, skipped, scanned, stopped: stopped || Boolean(error), error };
 }

@@ -82,7 +82,10 @@ export const runner = {
                 state.lastError = result.error;
                 pushLog(
                     result.error ? "error" : "success",
-                    result.error ?? `Done. ${result.deleted} deleted, ${result.failed} failed.`
+                    result.error
+                        ?? `Done. ${result.deleted} deleted, ${result.failed} failed`
+                            + (result.skipped ? `, ${result.skipped} skipped (didn't match or not yours)` : "")
+                            + `.`
                 );
             })
             .catch((e: any) => {
