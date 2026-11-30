@@ -81,23 +81,26 @@ const DELETABLE = (msg: Message, includePinned: boolean) =>
 /**
  * Fetch a batch of messages via /channels/{id}/messages.
  *
- * We walk from NEWEST to OLDEST, so the purge deletes recent messages first.
- * Discord always returns messages newest-first; `after` returns everything
- * newer than the cursor in descending order, which is exactly a page of
- * "the next newest messages we have not seen yet".
+ * We delete newest-first, walking the channel from the top down.
+ * Pagination uses before=cursor which returns messages OLDER than the cursor
+ * (newest-first), i.e. the next page we have not seen. `after=minId` is the
+ * API-side floor so we stop fetching once we reach the lower bound.
  */
 async function fetchBatch(
     channelId: string,
     options: PurgeOptions,
-    afterCursor: string | undefined,
+    beforeCursor: string | undefined,
     log: PurgeCallbacks["log"]
 ) {
     const query: Record<string, any> = { limit: 100 };
-    if (afterCursor) query.after = afterCursor;
 
-    // maxId is an exclusive upper bound: skip everything newer than it
-    const maxId = toSnowflake(options.maxId);
-    if (maxId) query.before = maxId;
+    // first page starts at maxId (exclusive upper bound); later pages continue
+    // from the oldest message of the previous batch
+    const start = beforeCursor ?? toSnowflake(options.maxId);
+    if (start) query.before = start;
+
+    const minId = toSnowflake(options.minId);
+    if (minId) query.after = minId;
 
     for (let attempt = 0; attempt < 5; attempt++) {
         if (attempt > 0) await sleep(options.searchDelay);
@@ -209,7 +212,12 @@ export async function runPurge(options: PurgeOptions, callbacks: PurgeCallbacks)
 
             const batch = await fetchBatch(options.channelId, options, cursor, log);
             if (batch === null) break;
-            if (batch.length === 0) break;
+            if (batch.length === 0) {
+                log("success", "Reached the end of the channel (or the After bound).");
+                break;
+            }
+
+            log("info", `Fetched ${batch.length} messages${cursor ? " (older page)" : " (first page)"}`);
 
             // API returns newest-first already; be explicit and delete newest first
             batch.sort((a, b) => (a.id > b.id ? -1 : 1));
@@ -256,12 +264,8 @@ export async function runPurge(options: PurgeOptions, callbacks: PurgeCallbacks)
 
             if (stopped) break;
 
-            // paginate: next batch is everything older than the oldest message we just saw
+            // paginate down: next fetch returns messages older than this batch's oldest
             cursor = lowest;
-            if (options.minId) {
-                const minId = toSnowflake(options.minId);
-                if (minId && cursor <= minId) exhausted = true;
-            }
 
             await sleep(options.searchDelay);
         }
