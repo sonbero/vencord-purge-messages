@@ -1,0 +1,189 @@
+/* PurgeMessages — simple UI */
+
+.vc-undiscord-simple {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 2px;
+}
+
+.vc-undiscord-target {
+    font-size: 14px;
+    color: var(--text-default);
+    padding: 8px 10px;
+    background: var(--background-secondary);
+    border-radius: 6px;
+}
+
+.vc-undiscord-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.vc-undiscord-label {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    color: var(--header-secondary);
+}
+
+.vc-undiscord-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    color: var(--text-default);
+}
+
+.vc-undiscord-delay-value {
+    font-size: 13px;
+    color: var(--text-muted);
+    min-width: 34px;
+    font-family: Consolas, monospace;
+}
+
+/* log */
+
+.vc-undiscord-log {
+    font-family: Consolas, Menlo, monospace;
+    font-size: 12px;
+    line-height: 17px;
+    height: 160px;
+    overflow-y: auto;
+    padding: 8px;
+    background: var(--background-secondary);
+    border-radius: 6px;
+    color: var(--text-default);
+    user-select: text;
+}
+
+.vc-undiscord-log-empty {
+    color: var(--text-muted);
+    text-align: center;
+    padding-top: 60px;
+}
+
+.vc-undiscord-log-line {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.vc-undiscord-log-line.vc-undiscord-error { color: var(--text-danger); }
+.vc-undiscord-log-line.vc-undiscord-warn { color: var(--text-warning); }
+.vc-undiscord-log-line.vc-undiscord-success { color: var(--text-positive); }
+.vc-undiscord-log-line.vc-undiscord-debug { color: var(--text-muted); }
+
+/* status bar */
+
+.vc-undiscord-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.vc-undiscord-status-track {
+    flex: 1;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--background-secondary);
+    overflow: hidden;
+}
+
+.vc-undiscord-status-fill {
+    height: 100%;
+    background: var(--control-brand-background-new, var(--brand-500));
+    border-radius: 3px;
+    transition: width 0.2s linear;
+}
+
+/* buttons */
+
+.vc-undiscord-big-btn {
+    flex: 1;
+    padding: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    background: var(--button-secondary-background);
+    color: var(--button-secondary-text, var(--white));
+}
+
+.vc-undiscord-big-btn:hover:not(:disabled) {
+    background: var(--button-secondary-background-hover);
+}
+
+.vc-undiscord-big-btn.vc-undiscord-danger {
+    background: var(--button-danger-background);
+    color: var(--white);
+}
+
+.vc-undiscord-big-btn.vc-undiscord-danger:hover:not(:disabled) {
+    background: var(--button-danger-background-hover);
+}
+
+.vc-undiscord-hint {
+    font-size: 12px;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+/* floating bubble */
+
+.vc-undiscord-bubble {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 5000;
+    width: 220px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--background-floating, var(--background-secondary));
+    box-shadow: var(--elevation-stroke), var(--elevation-high);
+    font-size: 12px;
+    color: var(--text-default);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.vc-undiscord-bubble-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.vc-undiscord-bubble-title {
+    font-weight: 700;
+}
+
+.vc-undiscord-bubble-stop {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    background: var(--button-danger-background);
+    color: var(--white);
+}
+
+.vc-undiscord-bubble-track {
+    height: 5px;
+    border-radius: 3px;
+    background: var(--background-secondary-alt);
+    overflow: hidden;
+}
+
+.vc-undiscord-bubble-fill {
+    height: 100%;
+    background: var(--control-brand-background-new, var(--brand-500));
+    transition: width 0.2s linear;
+}
