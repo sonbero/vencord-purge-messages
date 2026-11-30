@@ -119,11 +119,15 @@ function PurgeWindow({ initialChannel, initialAuthorId, start, transitionState, 
     const [authorId, setAuthorId] = useState(initialAuthorId);
     const [everyone, setEveryone] = useState(false);
     const [content, setContent] = useState("");
+    const [pattern, setPattern] = useState("");
+    const [hasLink, setHasLink] = useState(false);
+    const [hasFile, setHasFile] = useState(false);
     const [after, setAfter] = useState("");
     const [before, setBefore] = useState("");
     const [includePinned, setIncludePinned] = useState(false);
     const [deleteDelay, setDeleteDelay] = useState(1000);
     const [maxMessages, setMaxMessages] = useState("0");
+    const [showFilters, setShowFilters] = useState(false);
 
     const [logs, setLogs] = useState<{ type: string; message: string; }[]>([]);
     const logRef = useRef<HTMLDivElement>(null);
@@ -146,10 +150,10 @@ function PurgeWindow({ initialChannel, initialAuthorId, start, transitionState, 
             channelId: initialChannel?.id ?? "",
             authorId: everyone ? "" : authorId,
             content: content.trim(),
-            hasLink: false,
-            hasFile: false,
+            hasLink,
+            hasFile,
             includePinned,
-            pattern: "",
+            pattern: pattern.trim(),
             minId: after.trim(),
             maxId: before.trim(),
             maxMessages: Math.max(0, Math.floor(Number(maxMessages) || 0)),
@@ -160,6 +164,7 @@ function PurgeWindow({ initialChannel, initialAuthorId, start, transitionState, 
 
     const done = snapshot.deleted + snapshot.failed;
     const percent = snapshot.total > 0 ? Math.min(100, Math.round(done / snapshot.total * 100)) : 0;
+    const filterCount = [content.trim(), pattern.trim(), hasLink && "links", hasFile && "files"].filter(Boolean).length;
 
     return (
         <ErrorBoundary>
@@ -192,6 +197,25 @@ function PurgeWindow({ initialChannel, initialAuthorId, start, transitionState, 
                     <div className={cl("label")}>Only delete messages containing…</div>
                     <TextInput value={content} onChange={setContent} placeholder="Leave empty to delete everything" />
                 </div>
+
+                <button className={cl("filter-toggle")} onClick={() => setShowFilters(v => !v)}>
+                    {showFilters ? "▾" : "▸"} More filters{filterCount > 0 ? ` (${filterCount} active)` : ""}
+                </button>
+
+                {showFilters && (
+                    <div className={cl("filters")}>
+                        <div className={cl("group")}>
+                            <div className={cl("label")}>Regex pattern</div>
+                            <Flex gap="0.25em" alignItems="center">
+                                <span className={cl("slash")}>/</span>
+                                <TextInput value={pattern} onChange={setPattern} placeholder="regular expression" />
+                                <span className={cl("slash")}>/</span>
+                            </Flex>
+                        </div>
+                        <Check checked={hasLink} onChange={setHasLink} label="Only messages with links" />
+                        <Check checked={hasFile} onChange={setHasFile} label="Only messages with attachments" />
+                    </div>
+                )}
 
                 <Flex gap="0.5em">
                     <div className={cl("group")} style={{ flex: 1 }}>

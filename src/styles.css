@@ -7,6 +7,37 @@
     padding: 4px 2px;
 }
 
+.vc-undiscord-filter-toggle {
+    background: none;
+    border: none;
+    padding: 2px 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--interactive-normal);
+    cursor: pointer;
+    text-align: left;
+    width: fit-content;
+}
+
+.vc-undiscord-filter-toggle:hover {
+    color: var(--interactive-hover);
+}
+
+.vc-undiscord-filters {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 10px;
+    background: var(--background-secondary);
+    border-radius: 6px;
+}
+
+.vc-undiscord-slash {
+    color: var(--text-muted);
+    font-family: Consolas, monospace;
+    font-weight: 700;
+}
+
 .vc-undiscord-target {
     font-size: 14px;
     color: var(--text-default);

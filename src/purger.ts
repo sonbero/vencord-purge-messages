@@ -70,6 +70,17 @@ function getStatus(e: any): number | undefined {
     return e?.status ?? e?.body?.status;
 }
 
+const LINK_RE = /https?:\/\/|www\./i;
+
+function matchesFilters(msg: Message, options: PurgeOptions, regex: RegExp | null) {
+    if (options.authorId && msg.author?.id !== options.authorId) return false;
+    if (options.content && !(msg.content ?? "").includes(options.content)) return false;
+    if (regex && !regex.test(msg.content ?? "")) return false;
+    if (options.hasLink && !LINK_RE.test(msg.content ?? "")) return false;
+    if (options.hasFile && !(msg.attachments?.length)) return false;
+    return true;
+}
+
 function getRetryAfter(e: any): number {
     const seconds = e?.body?.retry_after ?? e?.body?.retryAfter;
     return typeof seconds === "number" ? seconds * 1000 : 5000;
@@ -200,6 +211,8 @@ export async function runPurge(options: PurgeOptions, callbacks: PurgeCallbacks)
         else if (!needsFiltering) log("warn", "No author set, deleting EVERYONE'S messages (needs Manage Messages)");
         if (options.content) log("info", `Containing text: "${options.content}"`);
         if (regex) log("info", `Pattern: /${options.pattern}/i`);
+        if (options.hasLink) log("info", "Only messages with links");
+        if (options.hasFile) log("info", "Only messages with attachments");
         if (options.minId) log("info", `After: ${options.minId}`);
         if (options.maxId) log("info", `Before: ${options.maxId}`);
 
@@ -243,9 +256,7 @@ export async function runPurge(options: PurgeOptions, callbacks: PurgeCallbacks)
                     if (minId && msg.id <= minId) continue;
                 }
 
-                if (options.authorId && msg.author?.id !== options.authorId) continue;
-                if (options.content && !(msg.content ?? "").includes(options.content)) continue;
-                if (regex && !regex.test(msg.content ?? "")) continue;
+                if (!matchesFilters(msg, options, regex)) continue;
                 if (!DELETABLE(msg, options.includePinned)) continue;
 
                 const outcome = await deleteOne(msg.channel_id ?? options.channelId, msg.id);
